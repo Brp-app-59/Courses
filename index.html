@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#3E7C59">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Courses</title>
+<style>
+:root{--bg:#FBF7F0;--ink:#2B2A27;--mut:#8A857C;--line:#E8E1D5;--acc:#3E7C59;--hot:#E0583A}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink);padding-bottom:110px}
+header{padding:22px 18px 8px}
+h1{margin:0;font-size:28px}
+.sub{color:var(--mut);font-size:14px;margin-top:4px}
+.add{display:flex;gap:8px;padding:10px 18px}
+.add input{flex:1;font-size:17px;padding:13px 14px;border:1.5px solid var(--line);border-radius:12px;background:#fff}
+button{font:inherit;cursor:pointer;border:0;border-radius:12px}
+.btn{background:var(--acc);color:#fff;padding:13px 16px;font-weight:600;font-size:16px}
+.ghost{background:#fff;border:1.5px solid var(--line);color:var(--ink);padding:11px 14px}
+ul{list-style:none;margin:0;padding:0 18px}
+li{display:flex;align-items:center;gap:12px;background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px;margin:8px 0;font-size:18px}
+li .t{flex:1}
+li.done .t{text-decoration:line-through;color:var(--mut)}
+li .x{background:none;color:var(--mut);font-size:22px;padding:0 4px}
+.box{width:26px;height:26px;border:2px solid var(--line);border-radius:8px;display:grid;place-items:center;flex:none}
+li.done .box{background:var(--acc);border-color:var(--acc);color:#fff}
+.bar{position:fixed;left:0;right:0;bottom:0;padding:12px 18px calc(12px + env(safe-area-inset-bottom));background:var(--bg);border-top:1px solid var(--line);display:flex;gap:8px}
+.bar .btn{flex:1}
+.empty{color:var(--mut);text-align:center;padding:30px}
+.prog{height:8px;background:var(--line);border-radius:9px;margin:8px 18px;overflow:hidden}
+.prog i{display:block;height:100%;background:var(--acc);width:0}
+.rem{display:flex;gap:8px;align-items:center;padding:6px 18px;flex-wrap:wrap}
+.rem input{font-size:16px;padding:9px;border:1.5px solid var(--line);border-radius:10px}
+.toast{position:fixed;left:50%;bottom:100px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 16px;border-radius:20px;opacity:0;transition:.3s}
+.toast.on{opacity:1}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div class="toast" id="toast"></div>
+<script>
+const DEFAULT=["Oeufs","Papier cuisson","Sac poubelle"];
+const $=s=>document.querySelector(s);
+const esc=s=>s.replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const enc=o=>btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(o)))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+const dec=b=>JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(b.replace(/-/g,"+").replace(/_/g,"/")),c=>c.charCodeAt(0))));
+const ls={get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+function toast(m){const t=$("#toast");t.textContent=m;t.classList.add("on");setTimeout(()=>t.classList.remove("on"),1800)}
+const base=location.origin+location.pathname;
+const isIOS=/iPhone|iPad|iPod/.test(navigator.userAgent);
+
+function share(text){
+  if(navigator.share){navigator.share({text}).catch(()=>{});return}
+  copy(text);
+}
+function copy(text){
+  (navigator.clipboard?navigator.clipboard.writeText(text):Promise.reject()).then(()=>toast("Copié ✅")).catch(()=>{
+    const a=document.createElement("textarea");a.value=text;document.body.appendChild(a);a.select();document.execCommand("copy");a.remove();toast("Copié ✅")});
+}
+function sms(text){location.href="sms:"+(isIOS?"&":"?")+"body="+encodeURIComponent(text)}
+function wa(text){location.href="https://wa.me/?text="+encodeURIComponent(text)}
+
+/* ---------- Vue Céline : préparer la liste ---------- */
+function editor(){
+  let items=ls.get("courses.items",DEFAULT);
+  const save=()=>ls.set("courses.items",items);
+  const msg=()=>{
+    const link=base+"#l="+enc({i:items,d:Date.now()});
+    return "🛒 Courses à prendre :\n"+items.map(x=>"• "+x).join("\n")+"\n\n👉 Coche ici au fur et à mesure : "+link;
+  };
+  function render(){
+    $("#app").innerHTML=`
+    <header><h1>🛒 Courses</h1><div class="sub">Ajoute, puis envoie la liste à ton mari.</div></header>
+    <form class="add" id="f"><input id="in" placeholder="Ajouter un article…" autocomplete="off" enterkeyhint="done"><button class="btn">+</button></form>
+    <ul>${items.length?items.map((x,i)=>`<li><span class="t">${esc(x)}</span><button class="x" data-i="${i}" aria-label="Supprimer">×</button></li>`).join(""):'<div class="empty">Liste vide</div>'}</ul>
+    <div class="bar"><button class="ghost" id="clr">Vider</button><button class="btn" id="wa">WhatsApp</button><button class="btn" id="sms">SMS</button><button class="ghost" id="sh">⋯</button></div>`;
+    $("#f").onsubmit=e=>{e.preventDefault();const v=$("#in").value.trim();if(v){items.push(v);save();render();$("#in").focus()}};
+    document.querySelectorAll(".x").forEach(b=>b.onclick=()=>{items.splice(+b.dataset.i,1);save();render()});
+    $("#clr").onclick=()=>{if(confirm("Vider la liste ?")){items=[];save();render()}};
+    $("#wa").onclick=()=>wa(msg());
+    $("#sms").onclick=()=>sms(msg());
+    $("#sh").onclick=()=>share(msg());
+  }
+  render();
+}
+
+/* ---------- Vue mari : cocher + rappel ---------- */
+function shopper(p){
+  const key="courses.got."+p.d;
+  let got=new Set(ls.get(key,[]));
+  function ics(){
+    const v=$("#rt").value; if(!v){toast("Choisis une heure");return}
+    const [h,m]=v.split(":").map(Number);const d=new Date();d.setHours(h,m,0,0);if(d<new Date())d.setDate(d.getDate()+1);
+    const f=x=>x.getFullYear()+String(x.getMonth()+1).padStart(2,"0")+String(x.getDate()).padStart(2,"0")+"T"+String(x.getHours()).padStart(2,"0")+String(x.getMinutes()).padStart(2,"0")+"00";
+    const e=new Date(d.getTime()+15*60000);
+    const desc=p.i.map(x=>"- "+x).join("\\n")+"\\n"+location.href;
+    const txt=["BEGIN:VCALENDAR","VERSION:2.0","PRODID:-//Courses//FR","BEGIN:VEVENT","UID:"+p.d+"@courses","DTSTAMP:"+f(new Date()),"DTSTART:"+f(d),"DTEND:"+f(e),"SUMMARY:🛒 Courses à prendre","DESCRIPTION:"+desc,"BEGIN:VALARM","TRIGGER:PT0M","ACTION:DISPLAY","DESCRIPTION:🛒 Courses à prendre","END:VALARM","END:VEVENT","END:VCALENDAR"].join("\r\n");
+    const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([txt],{type:"text/calendar"}));a.download="rappel-courses.ics";document.body.appendChild(a);a.click();a.remove();
+  }
+  function render(){
+    const n=p.i.length,k=p.i.filter((_,i)=>got.has(i)).length;
+    $("#app").innerHTML=`
+    <header><h1>🛒 À prendre</h1><div class="sub">${k} / ${n} pris</div></header>
+    <div class="prog"><i style="width:${n?k/n*100:0}%"></i></div>
+    <div class="rem">⏰ Me le rappeler à <input type="time" id="rt" value="18:00"><button class="ghost" id="ics">Ajouter à l'agenda</button></div>
+    <ul>${p.i.map((x,i)=>`<li data-i="${i}" class="${got.has(i)?"done":""}"><span class="box">${got.has(i)?"✓":""}</span><span class="t">${esc(x)}</span></li>`).join("")}</ul>
+    <div class="bar"><button class="btn" id="fin">C'est fait — prévenir</button><button class="ghost" id="mine">Ma liste</button></div>`;
+    document.querySelectorAll("li").forEach(li=>li.onclick=()=>{const i=+li.dataset.i;got.has(i)?got.delete(i):got.add(i);ls.set(key,[...got]);render()});
+    $("#ics").onclick=ics;
+    $("#fin").onclick=()=>{const miss=p.i.filter((_,i)=>!got.has(i));share(miss.length?"🛒 Courses faites. Pas trouvé : "+miss.join(", "):"✅ Courses faites, tout est pris !")};
+    $("#mine").onclick=()=>{location.hash="";location.reload()};
+  }
+  render();
+}
+
+const m=location.hash.match(/#l=([\w-]+)/);
+let p=null;if(m){try{p=dec(m[1])}catch(e){}}
+p?shopper(p):editor();
+</script>
+</body>
+</html>
